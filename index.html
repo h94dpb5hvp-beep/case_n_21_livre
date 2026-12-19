@@ -448,29 +448,79 @@
         }
 
         /* Adaptation écran téléphone étroit (mode portrait) :
-           garde la lisibilité de la page active tout en gardant le flip recto-verso */
+           garde la double page recto-verso côte à côte */
         @media (max-width: 680px) {
             :root {
-                --page-w: min(88vw, 370px);
-                --page-h: min(72vh, 560px);
+                --page-w: 48vw;
+                --page-h: min(68vh, 460px);
+            }
+            .stage {
+                padding: 16px 4px 28px;
             }
             .book-viewport {
-                width: var(--page-w);
-            }
-            .book, .book.is-open, .book.is-closed-back {
-                transform: translateX(0%);
-            }
-            .sheet {
-                left: 0;
-                width: 100%;
-            }
-            .sheet.flipped .face.back {
-                /* Sur mobile portrait, la page précédente est rangée juste derrière
-                   mais reste visible pendant toute l'animation de retournement */
-                opacity: 1;
+                width: calc(var(--page-w) * 2);
             }
             .face {
-                padding: 26px 22px 26px;
+                padding: 18px 12px 18px;
+            }
+            .cover-border {
+                inset: 8px;
+            }
+            .cover-initials {
+                font-size: 0.72rem;
+                letter-spacing: 3px;
+                margin-bottom: 12px;
+            }
+            .cover-title {
+                font-size: 1.9rem;
+                margin-bottom: 10px;
+            }
+            .cover-subtitle {
+                font-size: 0.85rem;
+                margin-bottom: 16px;
+            }
+            .page-chapter {
+                font-size: 0.58rem;
+                letter-spacing: 1.5px;
+                margin-bottom: 4px;
+            }
+            .page-title {
+                font-size: 1.25rem;
+                margin-bottom: 8px;
+            }
+            .page-body {
+                font-size: 0.78rem;
+                line-height: 1.45;
+            }
+            .page-body p + p {
+                margin-top: 8px;
+            }
+            .page-body.centered {
+                font-size: 0.86rem;
+            }
+            .polaroid-frame {
+                padding: 6px 6px 16px;
+            }
+            .polaroid-caption {
+                font-size: 0.88rem;
+                margin-top: 5px;
+            }
+            .photo-note, .full-photo-caption {
+                font-size: 0.72rem;
+            }
+            .ending-title {
+                font-size: 1.6rem;
+            }
+            .ending-text {
+                font-size: 0.76rem;
+            }
+            .btn-save {
+                padding: 8px 10px;
+                font-size: 0.78rem;
+            }
+            .page-footer {
+                font-size: 0.65rem;
+                margin-top: 6px;
             }
         }
 
