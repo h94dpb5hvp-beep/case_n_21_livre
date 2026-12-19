@@ -659,7 +659,7 @@
         ];
 
         /* =====================================================================
-           2. UTILITAIRES IMAGES
+           2. UTILITAIRES IMAGES (SUPPORT .jpeg / .jpg / .png)
            ===================================================================== */
         function createPlaceholderSVG(label) {
             const safe = String(label || "Photo souvenir").replace(/[<>]/g, "");
@@ -684,11 +684,13 @@
                 const res = await fetch(url);
                 if (!res.ok) throw new Error("introuvable");
                 const blob = await res.blob();
+                const mime = (blob.type && blob.type.startsWith("image/")) ? blob.type : "image/jpeg";
+                const normalizedBlob = blob.type ? blob : new Blob([blob], { type: mime });
                 return await new Promise((resolve, reject) => {
                     const reader = new FileReader();
-                    reader.onload = () => resolve({ dataUrl: reader.result, blob });
+                    reader.onload = () => resolve({ dataUrl: reader.result, blob: normalizedBlob, mime });
                     reader.onerror = reject;
-                    reader.readAsDataURL(blob);
+                    reader.readAsDataURL(normalizedBlob);
                 });
             } catch (e) {
                 const svgDataUrl = createPlaceholderSVG(fallbackLabel || url);
@@ -704,7 +706,7 @@
                 const pngDataUrl = canvas.toDataURL("image/jpeg", 0.9);
                 const res2 = await fetch(pngDataUrl);
                 const blob = await res2.blob();
-                return { dataUrl: pngDataUrl, blob };
+                return { dataUrl: pngDataUrl, blob, mime: "image/jpeg" };
             }
         }
 
@@ -867,17 +869,14 @@
         function updateZIndexes() {
             sheetElements.forEach((el, idx) => {
                 if (idx < currentSheet) {
-                    // Les feuilles tournées s'empilent à gauche dans l'ordre inverse
                     el.style.zIndex = idx + 1;
                 } else {
-                    // Les feuilles non tournées s'empilent à droite
                     el.style.zIndex = totalSheets - idx;
                 }
             });
         }
 
         function updateUI() {
-            // Positionnement centré du livre (fermé / ouvert double page / 4e de couv)
             bookEl.classList.remove("is-open", "is-closed-back");
             if (currentSheet > 0 && currentSheet < totalSheets) {
                 bookEl.classList.add("is-open");
@@ -910,7 +909,6 @@
         function goNext() {
             if (currentSheet >= totalSheets) return;
             const turning = sheetElements[currentSheet];
-            // Garde la feuille en cours de rotation au-dessus pendant l'animation
             turning.style.zIndex = totalSheets + 20;
             currentSheet++;
             updateUI();
@@ -1040,8 +1038,8 @@ p { font-size: 1.05em; margin-bottom: 0.9em; }
                     } else if (p.type === "polaroid" || p.type === "fullphoto") {
                         imgCounter++;
                         const imgData = await loadImageAsDataUrl(p.photo, p.caption);
-                        const mime = imgData.blob.type || "image/jpeg";
-                        const ext = mime.includes("png") ? "png" : "jpg";
+                        const mime = imgData.mime || "image/jpeg";
+                        const ext = mime.includes("png") ? "png" : "jpeg";
                         const imgFile = `img${imgCounter}.${ext}`;
                         imagesFolder.file(imgFile, imgData.blob);
                         manifestItems.push(`<item id="img${imgCounter}" href="images/${imgFile}" media-type="${mime}"/>`);
@@ -1070,7 +1068,7 @@ p { font-size: 1.05em; margin-bottom: 0.9em; }
 
                 const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
                 oebps.file("content.opf", `<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
+<package xmlns="http://www.idpf.org/opf" version="3.0" unique-identifier="bookid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:identifier id="bookid">urn:uuid:mt-love-book-2026</dc:identifier>
     <dc:title>${escapeXml(CONFIG.title)} (${escapeXml(CONFIG.initials)})</dc:title>
