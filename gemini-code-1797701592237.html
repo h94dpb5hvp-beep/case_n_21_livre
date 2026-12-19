@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>M + T — Notre Livre</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Dancing+Script:wght@500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Librairies CDN pour l'export eBook (.epub) et PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #161113;
+            --bg-radial: radial-gradient(circle at 50% 40%, #2c1e22 0%, #140e10 100%);
+            --paper: #f9f5ee;
+            --paper-back: #f5efe4;
+            --cover-bg: #3b1c24;
+            --cover-accent: #d8b574;
+            --ink: #2c2420;
+            --ink-soft: #6e5f58;
+            --gold: #c9a25e;
+
+            /* Dimensions d'une seule page */
+            --page-w: min(44vw, 370px);
+            --page-h: min(72vh, 560px);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-dark);
+            background-image: var(--bg-radial);
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            color: var(--paper);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .top-meta {
+            position: fixed;
+            top: 16px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 0.78rem;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: rgba(216, 181, 116, 0.75);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .stage {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px 12px 28px;
+        }
+
+        /* Conteneur de la double page (largeur = 2 pages) */
+        .book-viewport {
+            position: relative;
+            width: calc(var(--page-w) * 2);
+            height: var(--page-h);
+            perspective: 2200px;
+            touch-action: pan-y;
+        }
+
+        /* Décalage automatique pour centrer le livre fermé, ouvert, ou sur la 4e de couverture */
+        .book {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+            transition: transform 0.85s cubic-bezier(0.645, 0.045, 0.355, 1);
+            transform: translateX(-25%); /* Couverture fermée centrée */
+        }
+
+        .book.is-open {
+            transform: translateX(0%); /* Double page ouverte parfaitement centrée */
+        }
+
+        .book.is-closed-back {
+            transform: translateX(25%); /* 4e de couverture centrée */
+        }
+
+        /* Chaque FEUILLE physique (Recto = face avant, Verso = face arrière) */
+        .sheet {
+            position: absolute;
+            top: 0;
+            left: 50%; /* Ancré sur la reliure centrale */
+            width: 50%;
+            height: 100%;
+            transform-origin: left center;
+            transform-style: preserve-3d;
+            transition: transform 0.9s cubic-bezier(0.645, 0.045, 0.355, 1);
+            cursor: pointer;
+        }
+
+        .sheet.flipped {
+            transform: rotateY(-180deg);
+        }
+
+        /* Faces Recto & Verso */
+        .face {
+            position: absolute;
+            inset: 0;
+            padding: 32px 26px 32px;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            color: var(--ink);
+            background: var(--paper);
+            overflow: hidden;
+        }
+
+        .face.front {
+            border-radius: 2px 12px 12px 2px;
+            background-image: linear-gradient(90deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.015) 7%, transparent 16%);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), inset 6px 0 14px rgba(0, 0, 0, 0.06);
+        }
+
+        .face.back {
+            transform: rotateY(180deg);
+            background: var(--paper-back);
+            border-radius: 12px 2px 2px 12px;
+            background-image: linear-gradient(-90deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.015) 7%, transparent 16%);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), inset -6px 0 14px rgba(0, 0, 0, 0.06);
+        }
+
+        /* COUVERTURE AVANT & 4e DE COUVERTURE */
+        .face.cover-style {
+            background: var(--cover-bg);
+            background-image: radial-gradient(circle at 50% 30%, #4e2530 0%, #2a1218 100%);
+            color: var(--cover-accent);
+            border: 1px solid rgba(216, 181, 116, 0.25);
+            text-align: center;
+            justify-content: center;
+            align-items: center;
+            padding: 36px 26px;
+        }
+
+        .face.front.cover-style {
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6), inset 14px 0 24px rgba(0, 0, 0, 0.45);
+        }
+
+        .face.back.cover-style {
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6), inset -14px 0 24px rgba(0, 0, 0, 0.45);
+        }
+
+        .cover-border {
+            position: absolute;
+            inset: 14px;
+            border: 1px solid rgba(216, 181, 116, 0.45);
+            border-radius: 2px 8px 8px 2px;
+            pointer-events: none;
+        }
+
+        .face.back .cover-border {
+            border-radius: 8px 2px 2px 8px;
+        }
+
+        .cover-initials {
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 0.9rem;
+            letter-spacing: 5px;
+            text-transform: uppercase;
+            margin-bottom: 22px;
+            opacity: 0.9;
+        }
+
+        .cover-title {
+            font-family: 'Dancing Script', cursive;
+            font-size: 2.9rem;
+            font-weight: 600;
+            line-height: 1.15;
+            color: #f3dfb6;
+            margin-bottom: 16px;
+        }
+
+        .cover-subtitle {
+            font-family: 'Cormorant Garamond', serif;
+            font-style: italic;
+            font-size: 1.08rem;
+            color: rgba(243, 223, 182, 0.82);
+            max-width: 240px;
+            line-height: 1.45;
+            margin-bottom: 30px;
+        }
+
+        .cover-hint {
+            font-size: 0.68rem;
+            letter-spacing: 2.4px;
+            text-transform: uppercase;
+            color: rgba(216, 181, 116, 0.65);
+            margin-top: 18px;
+        }
+
+        /* PAGES INTÉRIEURES - TEXTE */
+        .page-chapter {
+            font-size: 0.7rem;
+            letter-spacing: 2.5px;
+            text-transform: uppercase;
+            color: var(--gold);
+            text-align: center;
+            margin-bottom: 8px;
+        }
+
+        .page-title {
+            font-family: 'Dancing Script', cursive;
+            font-size: 1.9rem;
+            color: #3b1c24;
+            text-align: center;
+            margin-bottom: 14px;
+            font-weight: 600;
+        }
+
+        .page-body {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            font-size: 1.08rem;
+            line-height: 1.66;
+            color: var(--ink);
+            text-align: left;
+            overflow-y: auto;
+        }
+
+        .page-body p + p {
+            margin-top: 12px;
+        }
+
+        .page-body.centered {
+            text-align: center;
+            font-style: italic;
+            font-size: 1.18rem;
+        }
+
+        /* MISE EN PAGE POLAROID */
+        .polaroid-wrap {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .polaroid-frame {
+            width: 100%;
+            max-width: 250px;
+            background: #ffffff;
+            padding: 9px 9px 26px;
+            box-shadow: 0 10px 26px rgba(44, 36, 32, 0.16);
+            border: 1px solid #ece6db;
+            transform: rotate(-1.5deg);
+        }
+
+        .polaroid-frame.tilt-right {
+            transform: rotate(1.5deg);
+        }
+
+        .polaroid-img {
+            width: 100%;
+            aspect-ratio: 4 / 4.2;
+            object-fit: cover;
+            display: block;
+            background: #e9e2d8;
+        }
+
+        .polaroid-caption {
+            font-family: 'Dancing Script', cursive;
+            font-size: 1.18rem;
+            color: var(--ink);
+            text-align: center;
+            margin-top: 8px;
+        }
+
+        .photo-note {
+            font-style: italic;
+            font-size: 0.98rem;
+            color: var(--ink-soft);
+            text-align: center;
+            line-height: 1.45;
+            max-width: 250px;
+        }
+
+        /* MISE EN PAGE PHOTO PLEINE PAGE */
+        .full-photo-wrap {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .full-photo-img {
+            width: 100%;
+            height: 76%;
+            object-fit: cover;
+            border-radius: 3px;
+            background: #e9e2d8;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+        }
+
+        .full-photo-caption {
+            font-family: 'Cormorant Garamond', serif;
+            font-style: italic;
+            font-size: 1.02rem;
+            color: var(--ink-soft);
+            text-align: center;
+            line-height: 1.38;
+        }
+
+        /* NUMÉRO DE PAGE */
+        .page-footer {
+            text-align: center;
+            font-size: 0.76rem;
+            letter-spacing: 2px;
+            color: #a39589;
+            margin-top: 10px;
+        }
+
+        /* PAGE DE FIN / SAUVEGARDE */
+        .ending-wrap {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 14px;
+        }
+
+        .ending-title {
+            font-family: 'Dancing Script', cursive;
+            font-size: 2.2rem;
+            color: #3b1c24;
+        }
+
+        .ending-text {
+            font-size: 1.02rem;
+            line-height: 1.55;
+            color: var(--ink-soft);
+            max-width: 250px;
+        }
+
+        .save-buttons {
+            width: 100%;
+            max-width: 255px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 6px;
+        }
+
+        .btn-save {
+            appearance: none;
+            border: none;
+            border-radius: 999px;
+            padding: 12px 16px;
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            cursor: pointer;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+        }
+
+        .btn-save:active { transform: scale(0.97); }
+        .btn-save:disabled { opacity: 0.6; cursor: wait; }
+
+        .btn-epub {
+            background: #3b1c24;
+            color: #f3dfb6;
+            box-shadow: 0 8px 20px rgba(59, 28, 36, 0.28);
+        }
+
+        .btn-pdf {
+            background: transparent;
+            color: #3b1c24;
+            border: 1px solid #3b1c24;
+        }
+
+        .export-status {
+            font-size: 0.85rem;
+            font-style: italic;
+            color: #7c5830;
+            min-height: 18px;
+        }
+
+        /* CONTRÔLES DE NAVIGATION */
+        .nav-bar {
+            position: fixed;
+            bottom: 16px;
+            left: 0;
+            right: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 22px;
+            z-index: 20;
+        }
+
+        .nav-btn {
+            background: rgba(249, 245, 238, 0.08);
+            border: 1px solid rgba(216, 181, 116, 0.35);
+            color: var(--cover-accent);
+            border-radius: 999px;
+            padding: 8px 18px;
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 0.95rem;
+            letter-spacing: 1px;
+            cursor: pointer;
+            transition: background 0.2s ease, opacity 0.2s ease;
+        }
+
+        .nav-btn:disabled { opacity: 0.25; cursor: default; }
+
+        .nav-progress {
+            font-size: 0.84rem;
+            letter-spacing: 2px;
+            color: rgba(249, 245, 238, 0.7);
+            min-width: 72px;
+            text-align: center;
+        }
+
+        /* Adaptation écran téléphone étroit (mode portrait) :
+           garde la lisibilité de la page active tout en gardant le flip recto-verso */
+        @media (max-width: 680px) {
+            :root {
+                --page-w: min(88vw, 370px);
+                --page-h: min(72vh, 560px);
+            }
+            .book-viewport {
+                width: var(--page-w);
+            }
+            .book, .book.is-open, .book.is-closed-back {
+                transform: translateX(0%);
+            }
+            .sheet {
+                left: 0;
+                width: 100%;
+            }
+            .sheet.flipped .face.back {
+                /* Sur mobile portrait, la page précédente est rangée juste derrière
+                   mais reste visible pendant toute l'animation de retournement */
+                opacity: 1;
+            }
+            .face {
+                padding: 26px 22px 26px;
+            }
+        }
+
+        #pdf-render-sandbox {
+            position: fixed;
+            left: -9999px;
+            top: 0;
+            width: 390px;
+            z-index: -1;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="top-meta" id="topMeta">Calendrier de l'Avent</div>
+
+    <div class="stage">
+        <div class="book-viewport" id="bookViewport">
+            <div class="book" id="book"></div>
+        </div>
+    </div>
+
+    <div class="nav-bar">
+        <button class="nav-btn" id="prevBtn" type="button">Précédent</button>
+        <div class="nav-progress" id="navProgress"></div>
+        <button class="nav-btn" id="nextBtn" type="button">Suivant</button>
+    </div>
+
+    <div id="pdf-render-sandbox"></div>
+
+    <script>
+        /* =====================================================================
+           1. CONFIGURATION PERSONNALISABLE
+           ===================================================================== */
+        const CONFIG = {
+            calendarLabel: "Calendrier de l'Avent • Case Secrète",
+            title: "Pour Toi",
+            initials: "M + T",
+            subtitle: "Une petite lettre d'amour, quelques souvenirs et tout ce que je garde dans le cœur.",
+            author: "T.",
+            fileBaseName: "Notre-Livre-M-T"
+        };
+
+        /* Les pages sont automatiquement réparties en RECTO / VERSO :
+           - Feuille 1 : Recto = Couverture | Verso = Page 1
+           - Feuille 2 : Recto = Page 2     | Verso = Page 3
+           - etc.
+           - Dernière face : Page de fin (avec boutons eBook & PDF) + 4e de couverture
+        */
+        const PAGES = [
+            {
+                type: "text",
+                chapter: "Préface",
+                title: "À l'attention de mon amour",
+                centered: true,
+                paragraphs: [
+                    "Si tu tiens ce petit livre entre tes mains aujourd'hui, c'est parce que j'avais envie de prendre le temps de t'écrire tout ce que le quotidien ne nous laisse pas toujours le temps de dire.",
+                    "Installe-toi confortablement, tourne les pages doucement… ce livre est à toi."
+                ]
+            },
+            {
+                type: "text",
+                chapter: "Chapitre I",
+                title: "Comment tout a commencé",
+                paragraphs: [
+                    "Il y a des rencontres qui arrivent sans prévenir et qui transforment silencieusement toute une vie. Depuis que tu es entrée dans la mienne, les journées ordinaires ont pris une couleur plus douce.",
+                    "Je repense souvent à nos premiers fous rires, à nos discussions interminables et à cette évidence si simple que j'ai ressentie à tes côtés."
+                ]
+            },
+            {
+                type: "polaroid",
+                chapter: "Souvenir I",
+                photo: "photo1.jpg",
+                caption: "Un de mes moments préférés",
+                note: "Parce que même sur une simple photo, ton sourire suffit à me rappeler à quel point j'ai de la chance.",
+                tilt: "left"
+            },
+            {
+                type: "text",
+                chapter: "Chapitre II",
+                title: "Ce que j'aime chez toi",
+                paragraphs: [
+                    "J'aime ta façon de voir la beauté dans les petits détails, ta douceur quand tout va trop vite et ton rire qui éclaire instantanément la pièce.",
+                    "J'aime aussi nos moments simples : cuisiner ensemble, préparer un petit dessert, refaire le monde le soir et ne rien faire d'autre que d'être là, l'un près de l'autre."
+                ]
+            },
+            {
+                type: "fullphoto",
+                chapter: "Souvenir II",
+                photo: "photo2.jpg",
+                caption: "« Les plus beaux souvenirs sont ceux qu'on ne prévoit pas. »"
+            },
+            {
+                type: "text",
+                chapter: "Chapitre III",
+                title: "Nos petits bonheurs",
+                paragraphs: [
+                    "Avec toi, j'ai appris que le bonheur n'a pas besoin d'être spectaculaire. Il se cache dans une crêpe partagée, un regard complice, une promenade improvisée ou un message reçu au milieu de la journée.",
+                    "Merci de rendre chaque saison plus chaleureuse simplement en étant toi."
+                ]
+            },
+            {
+                type: "polaroid",
+                chapter: "Souvenir III",
+                photo: "photo3.jpg",
+                caption: "Nous deux",
+                note: "Si je devais recommencer, je referais exactement le même chemin pour te retrouver.",
+                tilt: "right"
+            },
+            {
+                type: "text",
+                chapter: "Chapitre IV",
+                title: "Ce que je te promets",
+                paragraphs: [
+                    "Je te promets d'être toujours ton soutien dans les moments plus durs, ton complice dans les projets fous et celui qui continuera à chercher mille petites façons de te faire sourire.",
+                    "Je veux continuer à écrire avec toi encore des centaines de pages bien plus belles que celles-ci."
+                ]
+            },
+            {
+                type: "fullphoto",
+                chapter: "Souvenir IV",
+                photo: "photo4.jpg",
+                caption: "À tous les chapitres qu'il nous reste à vivre ensemble."
+            },
+            {
+                type: "text",
+                chapter: "Épilogue",
+                title: "Merci d'être toi",
+                paragraphs: [
+                    "Merci pour ta patience, ta tendresse, ton humour et tout l'amour que tu m'apportes chaque jour.",
+                    "Je t'aime plus fort que les mots de ce livre ne pourront jamais l'écrire.",
+                    "À toi, pour aujourd'hui et pour très longtemps."
+                ]
+            }
+        ];
+
+        /* =====================================================================
+           2. UTILITAIRES IMAGES
+           ===================================================================== */
+        function createPlaceholderSVG(label) {
+            const safe = String(label || "Photo souvenir").replace(/[<>]/g, "");
+            const svg = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="600" height="630" viewBox="0 0 600 630">
+                    <defs>
+                        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stop-color="#4e2530"/>
+                            <stop offset="100%" stop-color="#2a1218"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="600" height="630" fill="url(#g)"/>
+                    <rect x="28" y="28" width="544" height="574" fill="none" stroke="#d8b574" stroke-opacity="0.45" stroke-width="2"/>
+                    <text x="300" y="300" text-anchor="middle" fill="#f3dfb6" font-family="Georgia, serif" font-size="44" font-style="italic">${CONFIG.initials}</text>
+                    <text x="300" y="348" text-anchor="middle" fill="#d8b574" fill-opacity="0.85" font-family="sans-serif" font-size="16" letter-spacing="3">${safe}</text>
+                </svg>`;
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        }
+
+        async function loadImageAsDataUrl(url, fallbackLabel) {
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error("introuvable");
+                const blob = await res.blob();
+                return await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve({ dataUrl: reader.result, blob });
+                    reader.onerror = reject;
+                    reader.readAsDataURL(blob);
+                });
+            } catch (e) {
+                const svgDataUrl = createPlaceholderSVG(fallbackLabel || url);
+                const canvas = document.createElement("canvas");
+                canvas.width = 600;
+                canvas.height = 630;
+                const ctx = canvas.getContext("2d");
+                await new Promise((resolve) => {
+                    const img = new Image();
+                    img.onload = () => { ctx.drawImage(img, 0, 0, 600, 630); resolve(); };
+                    img.src = svgDataUrl;
+                });
+                const pngDataUrl = canvas.toDataURL("image/jpeg", 0.9);
+                const res2 = await fetch(pngDataUrl);
+                const blob = await res2.blob();
+                return { dataUrl: pngDataUrl, blob };
+            }
+        }
+
+        /* =====================================================================
+           3. RENDU DES FACES & ASSEMBLAGE EN FEUILLES RECTO / VERSO
+           ===================================================================== */
+        document.getElementById("topMeta").textContent = CONFIG.calendarLabel;
+        document.title = `${CONFIG.initials} — ${CONFIG.title}`;
+
+        function buildFaceHTML(item, pageNum) {
+            if (!item || item.type === "blank") {
+                return `<div class="page-footer"></div>`;
+            }
+
+            if (item.type === "cover") {
+                return `
+                    <div class="cover-border"></div>
+                    <div class="cover-initials">${CONFIG.initials}</div>
+                    <div class="cover-title">${CONFIG.title}</div>
+                    <div class="cover-subtitle">${CONFIG.subtitle}</div>
+                    <div class="cover-hint">Toucher pour ouvrir</div>
+                `;
+            }
+
+            if (item.type === "backcover") {
+                return `
+                    <div class="cover-border"></div>
+                    <div class="cover-initials">${CONFIG.initials}</div>
+                    <div class="cover-subtitle" style="margin-bottom:0;">Pour aujourd'hui, demain et tous les chapitres qui suivent.</div>
+                `;
+            }
+
+            if (item.type === "text") {
+                const paras = (item.paragraphs || []).map(p => `<p>${p}</p>`).join("");
+                return `
+                    <div>
+                        <div class="page-chapter">${item.chapter || ""}</div>
+                        <div class="page-title">${item.title || ""}</div>
+                    </div>
+                    <div class="page-body ${item.centered ? "centered" : ""}">${paras}</div>
+                    <div class="page-footer">${pageNum}</div>
+                `;
+            }
+
+            if (item.type === "polaroid") {
+                const fallback = createPlaceholderSVG(item.photo);
+                return `
+                    <div class="page-chapter">${item.chapter || ""}</div>
+                    <div class="polaroid-wrap">
+                        <div class="polaroid-frame ${item.tilt === "right" ? "tilt-right" : ""}">
+                            <img class="polaroid-img" src="${item.photo}" alt="${item.caption || ""}" onerror="this.onerror=null;this.src='${fallback}';">
+                            <div class="polaroid-caption">${item.caption || ""}</div>
+                        </div>
+                        ${item.note ? `<div class="photo-note">${item.note}</div>` : ""}
+                    </div>
+                    <div class="page-footer">${pageNum}</div>
+                `;
+            }
+
+            if (item.type === "fullphoto") {
+                const fallback = createPlaceholderSVG(item.photo);
+                return `
+                    <div class="page-chapter">${item.chapter || ""}</div>
+                    <div class="full-photo-wrap">
+                        <img class="full-photo-img" src="${item.photo}" alt="${item.caption || ""}" onerror="this.onerror=null;this.src='${fallback}';">
+                        <div class="full-photo-caption">${item.caption || ""}</div>
+                    </div>
+                    <div class="page-footer">${pageNum}</div>
+                `;
+            }
+
+            if (item.type === "ending") {
+                return `
+                    <div class="page-chapter">Fin du livre</div>
+                    <div class="ending-wrap">
+                        <div class="ending-title">${CONFIG.initials}</div>
+                        <div class="ending-text">
+                            Merci d'avoir lu notre petit livre. Tu peux l'enregistrer pour le garder précieusement sur ton téléphone.
+                        </div>
+                        <div class="save-buttons">
+                            <button class="btn-save btn-epub" id="exportEpubBtn" type="button">
+                                Enregistrer en eBook (Apple Livres)
+                            </button>
+                            <button class="btn-save btn-pdf" id="exportPdfBtn" type="button">
+                                Enregistrer en PDF
+                            </button>
+                        </div>
+                        <div class="export-status" id="exportStatus"></div>
+                    </div>
+                    <div class="page-footer">Avec tout mon amour</div>
+                `;
+            }
+            return "";
+        }
+
+        // Assemblage en paires [Recto, Verso]
+        const sequence = [
+            { type: "cover" },
+            ...PAGES,
+            { type: "ending" }
+        ];
+        // S'assure que la 4e de couverture tombe sur un verso (nombre pair de faces)
+        if (sequence.length % 2 === 1) {
+            sequence.push({ type: "backcover" });
+        } else {
+            sequence.push({ type: "blank" });
+            sequence.push({ type: "backcover" });
+        }
+
+        const sheetsData = [];
+        for (let i = 0; i < sequence.length; i += 2) {
+            sheetsData.push({
+                front: sequence[i],
+                frontNum: i,
+                back: sequence[i + 1],
+                backNum: i + 1
+            });
+        }
+
+        const bookEl = document.getElementById("book");
+        const sheetElements = [];
+        const totalSheets = sheetsData.length;
+        let currentSheet = 0; // nombre de feuilles actuellement tournées vers la gauche
+
+        sheetsData.forEach((s, idx) => {
+            const sheet = document.createElement("div");
+            sheet.className = "sheet";
+
+            const frontFace = document.createElement("div");
+            frontFace.className = `face front ${s.front.type === "cover" || s.front.type === "backcover" ? "cover-style" : ""}`;
+            frontFace.innerHTML = buildFaceHTML(s.front, s.frontNum);
+
+            const backFace = document.createElement("div");
+            backFace.className = `face back ${s.back.type === "cover" || s.back.type === "backcover" ? "cover-style" : ""}`;
+            backFace.innerHTML = buildFaceHTML(s.back, s.backNum);
+
+            sheet.appendChild(frontFace);
+            sheet.appendChild(backFace);
+            bookEl.appendChild(sheet);
+            sheetElements.push(sheet);
+
+            // Cliquer sur la page de droite avance, cliquer sur la page de gauche recule
+            frontFace.addEventListener("click", (e) => {
+                if (e.target.closest("button")) return;
+                if (idx === currentSheet) goNext();
+            });
+            backFace.addEventListener("click", (e) => {
+                if (e.target.closest("button")) return;
+                if (idx === currentSheet - 1) goPrev();
+            });
+        });
+
+        /* =====================================================================
+           4. GESTION DU Z-INDEX & DE L'ANIMATION (GARDE LA PAGE PRÉCÉDENTE)
+           ===================================================================== */
+        const prevBtn = document.getElementById("prevBtn");
+        const nextBtn = document.getElementById("nextBtn");
+        const navProgress = document.getElementById("navProgress");
+
+        function updateZIndexes() {
+            sheetElements.forEach((el, idx) => {
+                if (idx < currentSheet) {
+                    // Les feuilles tournées s'empilent à gauche dans l'ordre inverse
+                    el.style.zIndex = idx + 1;
+                } else {
+                    // Les feuilles non tournées s'empilent à droite
+                    el.style.zIndex = totalSheets - idx;
+                }
+            });
+        }
+
+        function updateUI() {
+            // Positionnement centré du livre (fermé / ouvert double page / 4e de couv)
+            bookEl.classList.remove("is-open", "is-closed-back");
+            if (currentSheet > 0 && currentSheet < totalSheets) {
+                bookEl.classList.add("is-open");
+            } else if (currentSheet === totalSheets) {
+                bookEl.classList.add("is-closed-back");
+            }
+
+            sheetElements.forEach((el, idx) => {
+                if (idx < currentSheet) {
+                    el.classList.add("flipped");
+                } else {
+                    el.classList.remove("flipped");
+                }
+            });
+
+            prevBtn.disabled = currentSheet === 0;
+            nextBtn.disabled = currentSheet === totalSheets;
+
+            if (currentSheet === 0) {
+                navProgress.textContent = "Couv.";
+            } else if (currentSheet === totalSheets) {
+                navProgress.textContent = "Fin";
+            } else {
+                const leftPage = currentSheet * 2 - 1;
+                const rightPage = currentSheet * 2;
+                navProgress.textContent = `${leftPage}–${rightPage}`;
+            }
+        }
+
+        function goNext() {
+            if (currentSheet >= totalSheets) return;
+            const turning = sheetElements[currentSheet];
+            // Garde la feuille en cours de rotation au-dessus pendant l'animation
+            turning.style.zIndex = totalSheets + 20;
+            currentSheet++;
+            updateUI();
+            setTimeout(updateZIndexes, 450);
+        }
+
+        function goPrev() {
+            if (currentSheet <= 0) return;
+            currentSheet--;
+            const turning = sheetElements[currentSheet];
+            turning.style.zIndex = totalSheets + 20;
+            updateUI();
+            setTimeout(updateZIndexes, 450);
+        }
+
+        prevBtn.addEventListener("click", goPrev);
+        nextBtn.addEventListener("click", goNext);
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowRight") goNext();
+            if (e.key === "ArrowLeft") goPrev();
+        });
+
+        // Swipe tactile
+        const viewport = document.getElementById("bookViewport");
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        viewport.addEventListener("touchstart", (e) => {
+            touchStartX = e.changedTouches[0].screenX;
+            touchStartY = e.changedTouches[0].screenY;
+        }, { passive: true });
+
+        viewport.addEventListener("touchend", (e) => {
+            const dx = e.changedTouches[0].screenX - touchStartX;
+            const dy = e.changedTouches[0].screenY - touchStartY;
+            if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+                if (dx < 0) goNext();
+                else goPrev();
+            }
+        }, { passive: true });
+
+        updateZIndexes();
+        updateUI();
+
+        /* =====================================================================
+           5. EXPORT 1 : EBOOK (.epub) POUR APPLE LIVRES
+           ===================================================================== */
+        function escapeXml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&apos;");
+        }
+
+        async function generateEPUB() {
+            const statusEl = document.getElementById("exportStatus");
+            const btnEpub = document.getElementById("exportEpubBtn");
+            const btnPdf = document.getElementById("exportPdfBtn");
+
+            try {
+                btnEpub.disabled = true;
+                btnPdf.disabled = true;
+                statusEl.textContent = "Création de votre eBook Apple Livres…";
+
+                const zip = new JSZip();
+                zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+                zip.folder("META-INF").file("container.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`);
+
+                const oebps = zip.folder("OEBPS");
+                const imagesFolder = oebps.folder("images");
+
+                const epubCss = `
+body { font-family: Georgia, serif; color: #2c2420; background-color: #f9f5ee; margin: 6% 8%; line-height: 1.65; }
+h1, h2 { font-weight: normal; color: #3b1c24; text-align: center; }
+.cover { background-color: #3b1c24; color: #f3dfb6; text-align: center; padding: 25% 8%; }
+.cover h1 { color: #f3dfb6; font-size: 2.2em; margin-bottom: 0.4em; }
+.initials { letter-spacing: 0.35em; font-size: 0.9em; text-transform: uppercase; margin-bottom: 1.8em; }
+.subtitle { font-style: italic; font-size: 1.1em; opacity: 0.9; }
+.chapter-label { text-align: center; font-size: 0.75em; letter-spacing: 0.25em; text-transform: uppercase; color: #a68246; margin-bottom: 0.4em; }
+.page-title { font-size: 1.7em; font-style: italic; margin-top: 0; margin-bottom: 1em; }
+p { font-size: 1.05em; margin-bottom: 0.9em; }
+.centered { text-align: center; font-style: italic; }
+.photo-box { text-align: center; margin: 1.2em auto; }
+.photo-box img { max-width: 92%; height: auto; border: 8px solid #ffffff; }
+.caption { font-style: italic; color: #5e5049; text-align: center; margin-top: 0.8em; font-size: 1em; }`;
+                oebps.file("style.css", epubCss);
+
+                const manifestItems = [
+                    `<item id="style" href="style.css" media-type="text/css"/>`,
+                    `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
+                    `<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>`
+                ];
+                const spineItems = [`<itemref idref="cover"/>`];
+                const navLinks = [];
+
+                oebps.file("cover.xhtml", `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="fr">
+<head><title>${escapeXml(CONFIG.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body class="cover">
+  <div class="initials">${escapeXml(CONFIG.initials)}</div>
+  <h1>${escapeXml(CONFIG.title)}</h1>
+  <p class="subtitle">${escapeXml(CONFIG.subtitle)}</p>
+</body>
+</html>`);
+
+                let imgCounter = 0;
+                for (let i = 0; i < PAGES.length; i++) {
+                    const p = PAGES[i];
+                    const id = `page${i + 1}`;
+                    const fileName = `${id}.xhtml`;
+                    let bodyContent = "";
+
+                    if (p.chapter) bodyContent += `<div class="chapter-label">${escapeXml(p.chapter)}</div>\n`;
+                    if (p.type === "text") {
+                        if (p.title) bodyContent += `<h2 class="page-title">${escapeXml(p.title)}</h2>\n`;
+                        const cls = p.centered ? ` class="centered"` : "";
+                        (p.paragraphs || []).forEach(txt => { bodyContent += `<p${cls}>${escapeXml(txt)}</p>\n`; });
+                    } else if (p.type === "polaroid" || p.type === "fullphoto") {
+                        imgCounter++;
+                        const imgData = await loadImageAsDataUrl(p.photo, p.caption);
+                        const mime = imgData.blob.type || "image/jpeg";
+                        const ext = mime.includes("png") ? "png" : "jpg";
+                        const imgFile = `img${imgCounter}.${ext}`;
+                        imagesFolder.file(imgFile, imgData.blob);
+                        manifestItems.push(`<item id="img${imgCounter}" href="images/${imgFile}" media-type="${mime}"/>`);
+                        bodyContent += `<div class="photo-box"><img src="images/${imgFile}" alt="${escapeXml(p.caption || "")}"/></div>\n`;
+                        if (p.caption) bodyContent += `<p class="caption">${escapeXml(p.caption)}</p>\n`;
+                        if (p.note) bodyContent += `<p class="centered">${escapeXml(p.note)}</p>\n`;
+                    }
+
+                    oebps.file(fileName, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="fr">
+<head><title>${escapeXml(p.title || p.chapter || "Page " + (i + 1))}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>${bodyContent}</body>
+</html>`);
+                    manifestItems.push(`<item id="${id}" href="${fileName}" media-type="application/xhtml+xml"/>`);
+                    spineItems.push(`<itemref idref="${id}"/>`);
+                    navLinks.push(`<li><a href="${fileName}">${escapeXml(p.title || p.chapter || "Page " + (i + 1))}</a></li>`);
+                }
+
+                oebps.file("nav.xhtml", `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="fr">
+<head><title>Sommaire</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body><nav epub:type="toc" id="toc"><h2>Sommaire</h2><ol><li><a href="cover.xhtml">Couverture</a></li>${navLinks.join("")}</ol></nav></body>
+</html>`);
+
+                const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+                oebps.file("content.opf", `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">urn:uuid:mt-love-book-2026</dc:identifier>
+    <dc:title>${escapeXml(CONFIG.title)} (${escapeXml(CONFIG.initials)})</dc:title>
+    <dc:creator>${escapeXml(CONFIG.author)}</dc:creator>
+    <dc:language>fr</dc:language>
+    <meta property="dcterms:modified">${nowIso}</meta>
+  </metadata>
+  <manifest>${manifestItems.join("\n    ")}</manifest>
+  <spine>${spineItems.join("\n    ")}</spine>
+</package>`);
+
+                const epubBlob = await zip.generateAsync({ type: "blob", mimeType: "application/epub+zip" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(epubBlob);
+                a.download = `${CONFIG.fileBaseName}.epub`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+                statusEl.textContent = "eBook téléchargé ! Ouvre-le avec Apple Livres.";
+            } catch (err) {
+                console.error(err);
+                statusEl.textContent = "Erreur lors de la création de l'eBook.";
+            } finally {
+                btnEpub.disabled = false;
+                btnPdf.disabled = false;
+            }
+        }
+
+        /* =====================================================================
+           6. EXPORT 2 : PDF HAUTE QUALITÉ
+           ===================================================================== */
+        async function generatePDF() {
+            const statusEl = document.getElementById("exportStatus");
+            const btnEpub = document.getElementById("exportEpubBtn");
+            const btnPdf = document.getElementById("exportPdfBtn");
+            const sandbox = document.getElementById("pdf-render-sandbox");
+
+            try {
+                btnEpub.disabled = true;
+                btnPdf.disabled = true;
+                statusEl.textContent = "Préparation du PDF haute qualité…";
+
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+                const exportList = [{ type: "cover" }, ...PAGES];
+
+                for (let i = 0; i < exportList.length; i++) {
+                    statusEl.textContent = `Génération de la page ${i + 1} / ${exportList.length}…`;
+                    const item = exportList[i];
+
+                    const clone = document.createElement("div");
+                    clone.style.width = "390px";
+                    clone.style.height = "552px";
+                    clone.style.position = "relative";
+                    clone.style.overflow = "hidden";
+
+                    const face = document.createElement("div");
+                    face.className = `face front ${item.type === "cover" ? "cover-style" : ""}`;
+                    face.style.position = "relative";
+                    face.style.width = "100%";
+                    face.style.height = "100%";
+                    face.style.boxShadow = "none";
+                    face.innerHTML = buildFaceHTML(item, i);
+
+                    if (item.type === "polaroid" || item.type === "fullphoto") {
+                        const imgEl = face.querySelector("img");
+                        if (imgEl) {
+                            const imgData = await loadImageAsDataUrl(item.photo, item.caption);
+                            imgEl.src = imgData.dataUrl;
+                        }
+                    }
+
+                    clone.appendChild(face);
+                    sandbox.innerHTML = "";
+                    sandbox.appendChild(clone);
+
+                    const canvas = await html2canvas(clone, {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: item.type === "cover" ? "#3b1c24" : "#f9f5ee"
+                    });
+
+                    if (i > 0) doc.addPage();
+                    doc.addImage(canvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, pageWidth, pageHeight);
+                }
+
+                sandbox.innerHTML = "";
+                doc.save(`${CONFIG.fileBaseName}.pdf`);
+                statusEl.textContent = "PDF téléchargé avec succès !";
+            } catch (err) {
+                console.error(err);
+                statusEl.textContent = "Erreur lors de la création du PDF.";
+            } finally {
+                btnEpub.disabled = false;
+                btnPdf.disabled = false;
+            }
+        }
+
+        document.getElementById("exportEpubBtn").addEventListener("click", generateEPUB);
+        document.getElementById("exportPdfBtn").addEventListener("click", generatePDF);
+    </script>
+</body>
+</html>
