@@ -955,7 +955,7 @@
         updateUI();
 
         /* =====================================================================
-           5. EXPORT 1 : EBOOK (.epub) POUR APPLE LIVRES
+           5. EXPORT 1 : EBOOK (.epub) POUR APPLE LIVRES (AVEC VRAIE COUVERTURE)
            ===================================================================== */
         function escapeXml(str) {
             return String(str || "")
@@ -964,6 +964,104 @@
                 .replace(/>/g, "&gt;")
                 .replace(/"/g, "&quot;")
                 .replace(/'/g, "&apos;");
+        }
+
+        // Génère une vraie image haute résolution (1200x1800) pour la bibliothèque Apple Livres
+        async function generateCoverImageBlob() {
+            if (document.fonts && document.fonts.ready) {
+                await document.fonts.ready;
+            }
+            const canvas = document.createElement("canvas");
+            const W = 1200;
+            const H = 1800;
+            canvas.width = W;
+            canvas.height = H;
+            const ctx = canvas.getContext("2d");
+
+            // Fond bordeaux avec dégradé radial identique au livre
+            const grad = ctx.createRadialGradient(W / 2, H * 0.36, 80, W / 2, H * 0.5, H * 0.72);
+            grad.addColorStop(0, "#5a2a36");
+            grad.addColorStop(0.55, "#3b1c24");
+            grad.addColorStop(1, "#220e13");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+
+            // Double cadre doré fin
+            ctx.strokeStyle = "rgba(216, 181, 116, 0.55)";
+            ctx.lineWidth = 4;
+            ctx.strokeRect(58, 58, W - 116, H - 116);
+            ctx.strokeStyle = "rgba(216, 181, 116, 0.25)";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(76, 76, W - 152, H - 152);
+
+            // Petits ornements discrets en haut et en bas
+            const drawDiamond = (cx, cy, r) => {
+                ctx.fillStyle = "#d8b574";
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - r);
+                ctx.lineTo(cx + r, cy);
+                ctx.lineTo(cx, cy + r);
+                ctx.lineTo(cx - r, cy);
+                ctx.closePath();
+                ctx.fill();
+            };
+
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+
+            // Initiales
+            ctx.fillStyle = "#d8b574";
+            ctx.font = '600 44px "Cormorant Garamond", Georgia, serif';
+            ctx.fillText(CONFIG.initials.toUpperCase().split("").join(" "), W / 2, H * 0.32);
+
+            // Ligne + losange supérieur
+            ctx.strokeStyle = "rgba(216, 181, 116, 0.45)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(W * 0.32, H * 0.365);
+            ctx.lineTo(W * 0.46, H * 0.365);
+            ctx.moveTo(W * 0.54, H * 0.365);
+            ctx.lineTo(W * 0.68, H * 0.365);
+            ctx.stroke();
+            drawDiamond(W / 2, H * 0.365, 8);
+
+            // Titre principal
+            ctx.fillStyle = "#f5e3be";
+            ctx.font = '600 175px "Dancing Script", cursive, Georgia, serif';
+            ctx.fillText(CONFIG.title, W / 2, H * 0.48);
+
+            // Ligne + losange inférieur
+            ctx.beginPath();
+            ctx.moveTo(W * 0.32, H * 0.585);
+            ctx.lineTo(W * 0.46, H * 0.585);
+            ctx.moveTo(W * 0.54, H * 0.585);
+            ctx.lineTo(W * 0.68, H * 0.585);
+            ctx.stroke();
+            drawDiamond(W / 2, H * 0.585, 8);
+
+            // Sous-titre avec retour à la ligne automatique
+            ctx.fillStyle = "rgba(243, 223, 182, 0.88)";
+            ctx.font = 'italic 46px "Cormorant Garamond", Georgia, serif';
+            const words = CONFIG.subtitle.split(" ");
+            const lines = [];
+            let currentLine = "";
+            const maxWidth = W - 260;
+            for (const word of words) {
+                const testLine = currentLine ? currentLine + " " + word : word;
+                if (ctx.measureText(testLine).width > maxWidth) {
+                    lines.push(currentLine);
+                    currentLine = word;
+                } else {
+                    currentLine = testLine;
+                }
+            }
+            if (currentLine) lines.push(currentLine);
+            const startY = H * 0.65;
+            lines.forEach((line, idx) => {
+                ctx.fillText(line, W / 2, startY + idx * 66);
+            });
+
+            return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
         }
 
         async function generateEPUB() {
@@ -988,13 +1086,15 @@
                 const oebps = zip.folder("OEBPS");
                 const imagesFolder = oebps.folder("images");
 
+                // Génération et ajout de la vraie image de couverture pour Apple Livres
+                const coverBlob = await generateCoverImageBlob();
+                imagesFolder.file("cover.jpg", coverBlob);
+
                 const epubCss = `
 body { font-family: Georgia, serif; color: #2c2420; background-color: #f9f5ee; margin: 6% 8%; line-height: 1.65; }
+body.cover-page { margin: 0; padding: 0; background-color: #2a1218; text-align: center; }
+body.cover-page img { width: 100%; height: 100vh; object-fit: cover; display: block; margin: 0 auto; }
 h1, h2 { font-weight: normal; color: #3b1c24; text-align: center; }
-.cover { background-color: #3b1c24; color: #f3dfb6; text-align: center; padding: 25% 8%; }
-.cover h1 { color: #f3dfb6; font-size: 2.2em; margin-bottom: 0.4em; }
-.initials { letter-spacing: 0.35em; font-size: 0.9em; text-transform: uppercase; margin-bottom: 1.8em; }
-.subtitle { font-style: italic; font-size: 1.1em; opacity: 0.9; }
 .chapter-label { text-align: center; font-size: 0.75em; letter-spacing: 0.25em; text-transform: uppercase; color: #a68246; margin-bottom: 0.4em; }
 .page-title { font-size: 1.7em; font-style: italic; margin-top: 0; margin-bottom: 1em; }
 p { font-size: 1.05em; margin-bottom: 0.9em; }
@@ -1007,6 +1107,7 @@ p { font-size: 1.05em; margin-bottom: 0.9em; }
                 const manifestItems = [
                     `<item id="style" href="style.css" media-type="text/css"/>`,
                     `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
+                    `<item id="cover-image" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>`,
                     `<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>`
                 ];
                 const spineItems = [`<itemref idref="cover"/>`];
@@ -1016,10 +1117,8 @@ p { font-size: 1.05em; margin-bottom: 0.9em; }
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="fr">
 <head><title>${escapeXml(CONFIG.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
-<body class="cover">
-  <div class="initials">${escapeXml(CONFIG.initials)}</div>
-  <h1>${escapeXml(CONFIG.title)}</h1>
-  <p class="subtitle">${escapeXml(CONFIG.subtitle)}</p>
+<body class="cover-page">
+  <img src="images/cover.jpg" alt="${escapeXml(CONFIG.title)}"/>
 </body>
 </html>`);
 
@@ -1075,6 +1174,7 @@ p { font-size: 1.05em; margin-bottom: 0.9em; }
     <dc:creator>${escapeXml(CONFIG.author)}</dc:creator>
     <dc:language>fr</dc:language>
     <meta property="dcterms:modified">${nowIso}</meta>
+    <meta name="cover" content="cover-image"/>
   </metadata>
   <manifest>${manifestItems.join("\n    ")}</manifest>
   <spine>${spineItems.join("\n    ")}</spine>
